@@ -34,7 +34,14 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 
     const React = require('react');
-    const { Tooltip, IconCheckOutline16, IconWarningOutline16 } = require('@deepseek-ai/dsh-client-ui-primitives');
+    const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+    const Tooltip = primitives.Tooltip;
+    // Icon exports were renamed in DSH 0.1.7 (size suffix dropped in favor of
+    // Regular/Medium weights); resolve whichever name this runtime exports.
+    const IconCheckOutline16 = primitives.IconCheckOutline16 || primitives.IconCheckOutlineRegular || primitives.IconCheckOutlineMedium;
+    const IconWarningOutline16 = primitives.IconWarningOutline16 || primitives.IconWarningOutlineRegular || primitives.IconWarningOutlineMedium;
+    // Last-resort glyph so a future rename degrades to nothing instead of a React crash.
+    const NullIcon = () => null;
 
 
     const CSS = [
@@ -145,8 +152,8 @@ window.__ModuleLoader__.load({
         }
       };
       let icon;
-      if (state === 'done') icon = React.createElement(IconCheckOutline16);
-      else if (state === 'error') icon = React.createElement(IconWarningOutline16);
+      if (state === 'done') icon = React.createElement(IconCheckOutline16 || NullIcon);
+      else if (state === 'error') icon = React.createElement(IconWarningOutline16 || NullIcon);
       else icon = React.createElement(IconHistory);
       let tip = '生成整段会话的 handoff 文档到工作区 /handoff（Alt+点击可指定下一会话关注点）';
       if (state === 'done') tip = '已生成：' + rel + '（点击重新打开）';

@@ -1,6 +1,6 @@
 {
   "name": "dsh-handoff-button",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Handoff button for DeepSeek Harness: adds a button to every assistant message that writes a whole-session handoff document into the workspace /handoff directory.",
   "keywords": [
     "deepseek",

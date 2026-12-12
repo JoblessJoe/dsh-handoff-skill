@@ -40,27 +40,23 @@ test('apply registers the /handoff command with focus hint', () => {
   assert.equal(registered[0].input.hint, '[next-session focus]')
 })
 
-test('/handoff handler writes the document, queues the model follow-up, and reports name + path', async () => {
+test('/handoff handler writes the document and returns the fenced resume line', async () => {
   const dir = await mkdtemp(resolve(tmpdir(), 'dsh-handoff-cmd-'))
   const silent = (() => { const o = console.error; console.error = () => {}; return { restore() { console.error = o } } })()
   try {
     const { ctx, registered } = mockCtx(dir)
     apply(ctx, {})
     const def = registered[0]
-    const followups = []
     const result = await def.handler({
       rawInput: ' focus on retries ',
-      agent: { sessionId: 'sess-cmd', followup: (msg) => followups.push(msg) },
+      agent: { sessionId: 'sess-cmd' },
     })
     assert.equal(result.kind, 'success', result.text)
     assert.match(result.text, /handoff\/handoff-\d{14}-cmd test\.md/)
     assert.match(result.text, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-    assert.match(result.text, /heuristic fallback/)
-    // The follow-up message IS the copyable resume line (fenced, full path),
-    // so even if the UI renders it raw it reads as the resume prompt.
-    assert.equal(followups.length, 1)
-    const text = followups[0].content.find((b) => b.type === 'text').text
-    assert.match(text, /^Continue in the next agent chat with:\n```\nRead .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\. Focus: focus on retries\n```/)
+    // Resume line with the FULL path inside a fenced code block (copyable),
+    // returned as the command result — no follow-up turn, no composer block.
+    assert.match(result.text, /Continue in the next agent chat with:\n```\nRead .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\. Focus: focus on retries\n```/)
   } finally {
     silent.restore()
     await rm(dir, { recursive: true, force: true })

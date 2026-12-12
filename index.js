@@ -61,7 +61,6 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import z from '@deepseek-ai/schemastery'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { makeT, resolveLang } from './i18n.js'
 
 export const name = 'dsh-handoff-button'
@@ -118,18 +117,10 @@ export function apply(ctx, config = {}) {
         const result = await writeHandoff(ctx, { sessionId, focus }, opts)
         if (!result.ok) return { kind: 'error', text: result.error }
         const resume = t('resumeLine', result.path, focus)
-        // Make the MODEL print the resume line in chat (inside a copyable
-        // code block), not just a command acknowledgment: queue a follow-up
-        // user message that instructs it (same pattern as /goal's attachments).
-        if (agent && typeof agent.followup === 'function') {
-          try {
-            agent.followup(createUserMessage({
-              content: [{ type: 'text', text: t('followupInstruction', resume) }],
-              source: { kind: 'user' },
-            }))
-          } catch (err) { console.error('[dsh-handoff-button] followup injection failed:', err) }
-        }
-        return { kind: 'success', text: t('cmdSuccess', result.rel, result.path, result.mode) }
+        // No follow-up turn: that would block the composer and render as a
+        // user message. The command result is rendered directly by the UI —
+        // the resume line rides along in a fenced block (one-click copy).
+        return { kind: 'success', text: t('cmdSuccess', result.rel, result.path, result.mode, resume) }
       } catch (err) {
         console.error('[dsh-handoff-button] /handoff failed:', err)
         return { kind: 'error', text: String((err && err.message) || err) }

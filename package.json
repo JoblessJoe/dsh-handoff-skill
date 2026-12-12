@@ -1,6 +1,6 @@
 {
   "name": "dsh-handoff-button",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Handoff button for DeepSeek Harness (fork): English-default handoff documents with i18n, staleness caveat, decisions/failed-attempts sections, git snapshot, stronger redaction, LLM timeout+retry.",
   "keywords": [
     "deepseek",

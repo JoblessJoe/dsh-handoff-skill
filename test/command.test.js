@@ -56,11 +56,11 @@ test('/handoff handler writes the document, queues the model follow-up, and repo
     assert.match(result.text, /handoff\/handoff-\d{14}-cmd test\.md/)
     assert.match(result.text, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     assert.match(result.text, /heuristic fallback/)
-    // The model gets a follow-up instruction: print the resume line in a
-    // fenced code block (copyable box) with the FULL path.
+    // The follow-up message IS the copyable resume line (fenced, full path),
+    // so even if the UI renders it raw it reads as the resume prompt.
     assert.equal(followups.length, 1)
     const text = followups[0].content.find((b) => b.type === 'text').text
-    assert.match(text, /```\nRead .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\. Focus: focus on retries\n```/)
+    assert.match(text, /^Continue in the next agent chat with:\n```\nRead .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\. Focus: focus on retries\n```/)
   } finally {
     silent.restore()
     await rm(dir, { recursive: true, force: true })

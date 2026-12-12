@@ -1,15 +1,14 @@
 {
-  "name": "dsh-handoff-button",
+  "name": "dsh-handoff-skill",
   "version": "1.0.0",
-  "description": "DSH skill: say handoff in chat, the model writes a session handoff doc to ~/.dsh/handoffs/ and prints a copy-paste resume line",
+  "description": "DSH skill: say handoff in chat — the model writes a session handoff doc to ~/.dsh/handoffs/ and prints a copy-paste resume line",
   "keywords": [
-    "deepseek",
-    "deepseek-harness",
     "dsh",
-    "plugin",
+    "deepseek-harness",
+    "ai-agent",
     "handoff",
-    "cordis",
-    "agent"
+    "claude-code",
+    "skill"
   ],
   "type": "module",
   "main": "index.js",
@@ -22,23 +21,17 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "index.js",
-    "i18n.js",
-    "cordis.patch.yml",
-    "README.md"
+    "skill/SKILL.md",
+    "README.md",
+    "LICENSE"
   ],
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    }
-  },
   "engines": {
     "node": ">=22.19"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/whiteS18/dsh-handoff-button.git"
+    "url": "git+https://github.com/JoblessJoe/dsh-handoff-skill.git"
   },
   "bugs": "https://github.com/whiteS18/dsh-handoff-button/issues",
   "homepage": "https://github.com/whiteS18/dsh-handoff-button#readme",

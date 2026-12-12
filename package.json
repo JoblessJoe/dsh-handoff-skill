@@ -1,7 +1,7 @@
 {
   "name": "dsh-handoff-button",
-  "version": "0.4.0",
-  "description": "Handoff button for DeepSeek Harness (fork): English-default handoff documents with i18n, staleness caveat, decisions/failed-attempts sections, git snapshot, stronger redaction, LLM timeout+retry.",
+  "version": "1.0.0",
+  "description": "DSH skill: say handoff in chat, the model writes a session handoff doc to ~/.dsh/handoffs/ and prints a copy-paste resume line",
   "keywords": [
     "deepseek",
     "deepseek-harness",

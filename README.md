@@ -93,3 +93,13 @@ node --test test/*.test.js
 ## License
 
 MIT (upstream © whiteS18; fork changes © 2026 JoblessJoe)
+
+## Publish plan (npm)
+
+1. Rename to an unscoped unique name (e.g. `dsh-handoff-skill`) — check
+   `npm search` first; the old name `dsh-handoff-button` belongs to upstream.
+2. Keep `files` minimal (`skill/SKILL.md` + README); install = copy SKILL.md
+   to `~/.dsh/skills/handoff/`.
+3. `npm publish --access public` (npm index delay ~5 min).
+4. No GitHub remote configured — add `origin` + push `english-fork` first if
+   you want a public repo; publish can also happen repo-less.

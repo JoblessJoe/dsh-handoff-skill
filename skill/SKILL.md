@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: "Write a session handoff document so a fresh agent chat can continue the work. Use when the user says handoff, wrap up, or wants to continue in a new chat. Produces handoff/<timestamp>-<title>.md in the workspace and prints a copy-paste resume line."
+description: "Write a session handoff document so a fresh agent chat can continue the work. Use when the user says handoff, wrap up, or wants to continue in a new chat. Produces ~/.dsh/handoffs/<timestamp>-<title>.md and prints a copy-paste resume line."
 ---
 
 # Handoff
@@ -19,9 +19,9 @@ Trigger: user says "handoff" (optionally with a focus for the next session).
    session needs. Never output the inventory; it is scaffolding.
 2. If the workspace is a git repo, run `git -C <cwd> status --porcelain | wc -l`
    and `git log --oneline -5` for a live snapshot (skip silently if not a repo).
-3. Write `handoff/handoff-<YYYYMMDDHHMMSS>-<short-title>.md` in the current
-   workspace (create the folder if needed). Title slug: lowercase, dashes,
-   ASCII only, max 8 words.
+3. Write `~/.dsh/handoffs/handoff-<YYYYMMDDHHMMSS>-<short-title>.md`
+   (global hidden location — NOT in the workspace; create the folder if
+   needed). Title slug: lowercase, dashes, ASCII only, max 8 words.
 4. Document structure (markdown, exactly these sections):
 
    ```
@@ -81,7 +81,7 @@ After writing the file, reply to the user with exactly:
 ````
 Continue in the next agent chat with:
 ```
-Read /abs/path/handoff/handoff-<ts>-<title>.md and continue from Next Steps.
+Read ~/.dsh/handoffs/handoff-<ts>-<title>.md and continue from Next Steps.
 ```
 ````
 

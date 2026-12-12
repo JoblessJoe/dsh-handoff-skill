@@ -169,7 +169,7 @@ test('writeHandoff still writes when ctx.fs throws the production sandbox denial
     assert.equal(calls.writeText.length, 1)
     const dest = join(dir, result.rel)
     const text = await readFile(dest, 'utf8')
-    assert.match(text, /^# Handoff：/)
+    assert.match(text, /^# Handoff: /)
     assert.match(text, /sess-fallback/)
   } finally {
     silent.restore()

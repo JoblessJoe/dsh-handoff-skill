@@ -64,10 +64,10 @@ test('extractRows keeps every user message and only the last assistant text of e
   ]
   const rows = extractRows(events)
   assert.deepEqual(rows.map((r) => r.kind + ':' + r.text), [
-    '用户:目标 A',
-    '助手:最终答复',
-    '用户:改用 B',
-    '助手:完成 B',
+    'user:目标 A',
+    'assistant:最终答复',
+    'user:改用 B',
+    'assistant:完成 B',
   ])
   assert.equal(rows.some((r) => r.text.includes('secret-cot') || r.text.includes('思考中')), false)
 })
@@ -76,15 +76,15 @@ test('extractRows redacts secrets in user text', () => {
   const rows = extractRows([userMsg('token sk-abcdefghijklmnop and ghp_abcdefghijklmnopqrstuvwxyz')])
   assert.equal(rows.length, 1)
   assert.match(rows[0].text, /sk-\*\*\*/)
-  assert.match(rows[0].text, /ghp_\*\*\*/)
+  assert.match(rows[0].text, /gh\*\*\*_\*\*\*/)
   assert.equal(rows[0].text.includes('sk-abcdefghijklmnop'), false)
 })
 
 test('selectTranscriptRows keeps a short session intact', () => {
   const rows = [
-    { kind: '用户', text: 'a' },
-    { kind: '助手', text: 'b' },
-    { kind: '用户', text: 'c' },
+    { kind: 'user', text: 'a' },
+    { kind: 'assistant', text: 'b' },
+    { kind: 'user', text: 'c' },
   ]
   assert.deepEqual(selectTranscriptRows(rows), rows)
   assert.notEqual(selectTranscriptRows(rows), rows) // copy, not alias
@@ -93,59 +93,59 @@ test('selectTranscriptRows keeps a short session intact', () => {
 test('selectTranscriptRows on a long session keeps original goal, opening plan, and latest status', () => {
   const rows = []
   for (let i = 0; i < 30; i++) {
-    rows.push({ kind: '用户', text: i === 0 ? 'GOAL_MARKER 修登录超时' : 'later-user-' + i })
-    rows.push({ kind: '助手', text: i === 0 ? 'PLAN_MARKER 先复现再改' : 'later-asst-' + i })
+    rows.push({ kind: 'user', text: i === 0 ? 'GOAL_MARKER 修登录超时' : 'later-user-' + i })
+    rows.push({ kind: 'assistant', text: i === 0 ? 'PLAN_MARKER 先复现再改' : 'later-asst-' + i })
   }
   const selected = selectTranscriptRows(rows, { maxRows: 24 })
-  const content = selected.filter((r) => r.kind !== '省略')
+  const content = selected.filter((r) => r.kind !== 'omitted')
   assert.ok(content.length <= 24)
   assert.equal(content[0].text, 'GOAL_MARKER 修登录超时')
   assert.equal(content[1].text, 'PLAN_MARKER 先复现再改')
   assert.equal(content[content.length - 1].text, 'later-asst-29')
   assert.ok(content.some((r) => r.text === 'later-user-29'))
   assert.equal(content.some((r) => r.text === 'later-asst-5'), false)
-  assert.ok(selected.some((r) => r.kind === '省略' && /工件/.test(r.text)))
+  assert.ok(selected.some((r) => r.kind === 'omitted' && /artifacts/.test(r.text)))
 })
 
 test('selectTranscriptRows prefers user redirects over middle assistant walls', () => {
   const rows = []
   for (let i = 0; i < 8; i++) {
-    rows.push({ kind: '用户', text: 'user-' + i })
-    rows.push({ kind: '助手', text: 'asst-' + i })
+    rows.push({ kind: 'user', text: 'user-' + i })
+    rows.push({ kind: 'assistant', text: 'asst-' + i })
   }
   const selected = selectTranscriptRows(rows, { maxRows: 6 })
-  const content = selected.filter((r) => r.kind !== '省略')
+  const content = selected.filter((r) => r.kind !== 'omitted')
   assert.equal(content.length, 6)
-  const users = content.filter((r) => r.kind === '用户').map((r) => r.text)
+  const users = content.filter((r) => r.kind === 'user').map((r) => r.text)
   assert.ok(users.includes('user-0'))
   assert.ok(users.includes('user-7'))
   assert.ok(users.length >= 4)
-  assert.equal(content.filter((r) => r.kind === '助手' && r.text === 'asst-3').length, 0)
-  assert.equal(selected.some((r) => r.kind === '省略' && /中间 1 条/.test(r.text)), false)
+  assert.equal(content.filter((r) => r.kind === 'assistant' && r.text === 'asst-3').length, 0)
+  assert.equal(selected.some((r) => r.kind === 'omitted' && /\(1 middle/.test(r.text)), false)
 })
 
 test('selectTranscriptRows inserts an omission marker for gaps only', () => {
   const rows = [
-    { kind: '用户', text: 'u0' },
-    { kind: '助手', text: 'a0' },
-    { kind: '用户', text: 'u1' },
-    { kind: '助手', text: 'a1' },
-    { kind: '用户', text: 'u2' },
-    { kind: '助手', text: 'a2' },
+    { kind: 'user', text: 'u0' },
+    { kind: 'assistant', text: 'a0' },
+    { kind: 'user', text: 'u1' },
+    { kind: 'assistant', text: 'a1' },
+    { kind: 'user', text: 'u2' },
+    { kind: 'assistant', text: 'a2' },
   ]
   const selected = selectTranscriptRows(rows, { maxRows: 4 })
   const kinds = selected.map((r) => r.kind)
-  assert.equal(kinds[0], '用户')
-  assert.ok(kinds.includes('省略'))
-  assert.equal(selected[selected.length - 1].kind, '助手')
-  assert.equal(selected.filter((r) => r.kind === '省略').every((r) => /中间 \d+ 条已省略/.test(r.text)), true)
+  assert.equal(kinds[0], 'user')
+  assert.ok(kinds.includes('omitted'))
+  assert.equal(selected[selected.length - 1].kind, 'assistant')
+  assert.equal(selected.filter((r) => r.kind === 'omitted').every((r) => /\(\d+ middle/.test(r.text)), true)
 })
 
 test('buildLlmUserText lists artifacts, used skills, and optional next-session focus', () => {
   const text = buildLlmUserText({
     title: '登录超时',
     cwd: '/proj',
-    transcript: '### 用户\nGOAL',
+    transcript: '### User\nGOAL',
     refs: ['docs/plan.md', 'src/auth.ts'],
     skills: ['tdd', 'diagnosing-bugs'],
     focus: '把重试策略落地',
@@ -157,7 +157,7 @@ test('buildLlmUserText lists artifacts, used skills, and optional next-session f
   assert.match(text, /tdd/)
   assert.match(text, /do not quote or restate/)
   assert.match(text, /Do not invent omitted work/)
-  assert.match(text, /### 用户\nGOAL/)
+  assert.match(text, /### User\nGOAL/)
 })
 
 test('buildLlmUserText omits the focus line when none is provided', () => {
@@ -232,8 +232,8 @@ test('writeHandoff fallback keeps the first-turn goal instead of only the tail',
     assert.match(text, /GOAL_MARKER 修登录超时/)
     assert.match(text, /PLAN_MARKER 先复现再改/)
     assert.match(text, /later-user-29/)
-    assert.match(text, /下一会话关注点：把重试策略落地/)
-    assert.match(text, /接手方请优先推进：把重试策略落地/)
+    assert.match(text, /Next-session focus: 把重试策略落地/)
+    assert.match(text, /The next session should prioritize: 把重试策略落地/)
     assert.match(text, /tdd/)
     assert.match(text, /docs\/plan\.md/)
     assert.equal(text.includes('later-asst-5'), false)

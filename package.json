@@ -1,7 +1,7 @@
 {
   "name": "dsh-handoff-button",
-  "version": "0.1.6",
-  "description": "Handoff button for DeepSeek Harness: adds a button to every assistant message that writes a whole-session handoff document into the workspace /handoff directory.",
+  "version": "0.2.0",
+  "description": "Handoff button for DeepSeek Harness (fork): English-default handoff documents with i18n, staleness caveat, decisions/failed-attempts sections, git snapshot, stronger redaction, LLM timeout+retry.",
   "keywords": [
     "deepseek",
     "deepseek-harness",
@@ -23,6 +23,7 @@
   },
   "files": [
     "index.js",
+    "i18n.js",
     "client.js",
     "cordis.patch.yml",
     "README.md",
@@ -51,5 +52,8 @@
   "homepage": "https://github.com/whiteS18/dsh-handoff-button#readme",
   "publishConfig": {
     "registry": "https://registry.npmjs.org"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "*"
   }
 }

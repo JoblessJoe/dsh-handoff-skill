@@ -1,5 +1,20 @@
 /**
- * dsh-handoff-button — Host half (static bundle).
+ * dsh-handoff-button — Host half (static bundle). FORK: English default + i18n.
+ *
+ * Fork changes over upstream whiteS18/dsh-handoff-button v0.1.6:
+ *   - i18n: all user-facing strings moved to i18n.js (EN default, ZH legacy).
+ *     Row-kind DATA keys are now language-independent (`user`/`assistant`/
+ *     `omitted`); Chinese labels are display-only.
+ *   - Config schema (Plugins settings page): language, maxRows, wordCap,
+ *     llmTimeoutMs.
+ *   - Document template: + staleness caveat ("verify state before acting"),
+ *     + Decisions & Rejected Approaches / Failed Attempts sections in the
+ *     LLM prompt and the fallback digest, + live git snapshot at write time.
+ *   - Redaction: PEM private keys, JWTs, github_pat_, Slack tokens, DB
+ *     connection strings, proj-/pk- keys.
+ *   - LLM call: timeout + one retry before falling back to the digest.
+ *   - The original goal (first user message) is never truncated in the
+ *     transcript.
  *
  * Registers an exact HTTP route `POST /handoff/write` on the DSH web server.
  * The browser client bundle fetches this route when the user clicks the
@@ -40,27 +55,54 @@
  * turns are assumed to live in referenced artifacts (specs/plans/ADRs).
  * Optional `focus` (skill arguments) is treated as the next session's
  * concentration, not as a replacement for the original goal.
- *
- * Unlike the agent-invoked skill, this plugin writes into the session
- * workspace (`handoff/`) rather than the OS temp directory: the user clicked
- * a button and needs a durable file that `openWorkspacePath` can open.
- *
- * Deliberately dependency-free: only Node built-ins (node:fs, node:url) are
- * imported, so the bundle profile needs nothing beyond this package — safe
- * for cross-device installs.
  */
+import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import z from '@deepseek-ai/schemastery'
+import { makeT, resolveLang } from './i18n.js'
 
 export const name = 'dsh-handoff-button'
 
 export const inject = ['webServer']
 
+/**
+ * Settings, as the Plugins page sees them. Every key is optional; a missing
+ * key means "use the default".
+ */
+export const Config = z.object({
+  language: z.union([z.const('en'), z.const('zh')]).volatile()
+    .description('Document language: en (default) or zh.'),
+  maxRows: z.number().min(4).max(200).volatile()
+    .description('Max transcript rows sent to the summarizer. Default 24.'),
+  wordCap: z.number().min(100).max(5000).volatile()
+    .description('Target word cap for the generated document. Default 500.'),
+  llmTimeoutMs: z.number().min(5000).max(600000).volatile()
+    .description('Timeout for the summary LLM call, then one retry, then heuristic fallback. Default 60000.'),
+})
+
+const DEFAULTS = { language: 'en', maxRows: 24, wordCap: 500, llmTimeoutMs: 60000 }
+
+/** Plain values of a config whose live fields may be Volatile references. */
+function snapshotConfig(config) {
+  const out = {}
+  for (const [k, dflt] of Object.entries(DEFAULTS)) {
+    let v = config ? config[k] : undefined
+    if (v && typeof v === 'object' && typeof v.get === 'function') {
+      try { v = v.get() } catch { v = undefined }
+    }
+    out[k] = v === undefined || v === null ? dflt : v
+  }
+  return out
+}
+
 /** Absolute path of this package directory (location of the icon asset). */
 const PACKAGE_DIR = dirname(fileURLToPath(import.meta.url))
 
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  const opts = snapshotConfig(config)
   // Serves the button icon (assets/write.png) as a same-origin HTTP resource,
   // so the client bundle can render it via CSS mask without any base64 blob.
   ctx.effect(() => ctx.webServer.register({
@@ -88,7 +130,7 @@ export function apply(ctx) {
       try {
         const raw = await readBody(req)
         const args = JSON.parse(raw || '{}')
-        result = await writeHandoff(ctx, args)
+        result = await writeHandoff(ctx, args, opts)
       } catch (err) {
         console.error('[dsh-handoff-button] request failed:', err)
         result = { ok: false, error: String((err && err.message) || err) }
@@ -108,18 +150,19 @@ export function apply(ctx) {
       let status = 500
       let body = ''
       let contentType = 'application/json; charset=utf-8'
+      const t = makeT(snapshotConfig(config).language)
       try {
         const url = new URL(req.url || '/', 'http://localhost')
         const sessionId = url.searchParams.get('sessionId') || ''
         const rel = url.searchParams.get('path') || ''
         if (!/^handoff\/[^/]+\.md$/.test(rel)) {
           status = 400
-          body = JSON.stringify({ ok: false, error: '非法路径' })
+          body = JSON.stringify({ ok: false, error: t('errBadPath') })
         } else {
           const cwd = await resolveWorkspaceCwd(ctx, sessionId)
-          if (!cwd) throw new Error('无法确定工作区根目录')
+          if (!cwd) throw new Error(t('errNoCwd'))
           const fs = ctx.get('fs')
-          if (!fs) throw new Error('fs 服务不可用')
+          if (!fs) throw new Error(t('errNoFs'))
           const target = await fs.resolve(rel, { cwd })
           const text = await fs.readText(target)
           status = 200
@@ -177,14 +220,16 @@ async function readSessionEvents(ctx, sessionId) {
   }
 }
 
-export async function writeHandoff(ctx, args) {
+export async function writeHandoff(ctx, args, config) {
+  const opts = snapshotConfig(config || {})
+  const t = makeT(opts.language)
   const sessionId = args && typeof args.sessionId === 'string' ? args.sessionId : null
-  if (!sessionId) return { ok: false, error: '缺少 sessionId' }
+  if (!sessionId) return { ok: false, error: t('errNoSessionId') }
 
   const sessionQuery = ctx.get('sessionQuery')
   const fs = ctx.get('fs')
-  if (!sessionQuery) return { ok: false, error: 'sessionQuery 服务不可用' }
-  if (!fs) return { ok: false, error: 'fs 服务不可用' }
+  if (!sessionQuery) return { ok: false, error: t('errNoSessionQuery') }
+  if (!fs) return { ok: false, error: t('errNoFs') }
 
   // 1. Session title.
   let title = ''
@@ -196,31 +241,33 @@ export async function writeHandoff(ctx, args) {
 
   // 2. Session log + workspace root (cwd).
   const cwd = await resolveWorkspaceCwd(ctx, sessionId)
-  if (!cwd) return { ok: false, error: '无法确定工作区根目录' }
+  if (!cwd) return { ok: false, error: t('errNoCwd') }
   const events = await readSessionEvents(ctx, sessionId)
 
   // 3. Extract per-turn rows (user messages + final assistant reply per turn)
   //    and tool-derived references. Optional `focus` is the skill argument:
   //    what the next session should concentrate on.
-  const rows = extractRows(events)
+  const rows = extractRows(events, t)
   const { refs, skills } = extractReferences(events)
   const relRefs = relativizeRefs(cwd, refs)
-  const focus = readFocus(args)
+  const focus = readFocus(args, t)
+  const git = await gitSnapshot(cwd)
 
   // 4. Summarize the whole job (original goal + current state), not just the
-  //    last few turns. LLM first; heuristic digest as fallback.
-  const selected = selectTranscriptRows(rows)
-  const transcript = buildTranscript(selected)
+  //    last few turns. LLM first (timeout + one retry); heuristic digest as
+  //    fallback.
+  const selected = selectTranscriptRows(rows, { maxRows: opts.maxRows, t })
+  const transcript = buildTranscript(selected, t)
   let body
   let mode = 'fallback'
   let llmNote = ''
   try {
-    body = await summarizeWithLlm(ctx, sessionId, { title, cwd, transcript, refs: relRefs, skills, focus })
+    body = await summarizeWithLlm(ctx, sessionId, { title, cwd, transcript, refs: relRefs, skills, focus, git, lang: opts.language, wordCap: opts.wordCap, timeoutMs: opts.llmTimeoutMs }, t)
     mode = 'llm'
   } catch (err) {
     llmNote = String((err && err.message) || err)
     console.error('[dsh-handoff-button] LLM summary failed, using heuristic digest:', err)
-    body = heuristicSummary(title, rows, skills, focus)
+    body = heuristicSummary(title, rows, skills, focus, t)
   }
 
   // 5. Compose the document.
@@ -229,7 +276,7 @@ export async function writeHandoff(ctx, args) {
   const safeTitle = sanitize(title)
   const filename = 'handoff-' + stamp + '-' + safeTitle + '.md'
   const rel = 'handoff/' + filename
-  const content = composeDocument({ title, sessionId, cwd, rel, body, refs: relRefs, mode, llmNote, focus })
+  const content = composeDocument({ title, sessionId, cwd, rel, body, refs: relRefs, mode, llmNote, focus, git, t })
 
   // 6. Write into the session workspace. Pin the sandbox root to THAT cwd —
   //    never the host fallback from resolve()-without-session.
@@ -279,9 +326,10 @@ function isSandboxDenied(err) {
 /* ------------------------------------------------------------------ *
  * Row extraction: per turn, keep user messages and the LAST assistant  *
  * message's text blocks (reasoning/tool-call blocks are skipped).     *
+ * Row kinds are language-independent data keys; t() is display-only.  *
  * ------------------------------------------------------------------ */
 
-export function extractRows(events) {
+export function extractRows(events, t = makeT('en')) {
   const rows = []
   let pending = null // last assistant message of the current turn
   const flush = () => {
@@ -297,14 +345,14 @@ export function extractRows(events) {
     } else if (ev.type === 'user/message') {
       flush()
       const text = redact(extractText(ev.data))
-      if (text) rows.push({ kind: '用户', text, time: fmtTime(ev.time) })
+      if (text) rows.push({ kind: 'user', text, time: fmtTime(ev.time) })
     } else if (ev.type === 'assistant/message') {
       const m = ev.data && ev.data.message
       const text = redact(extractText(m))
       if (!text) continue
       const src = m && m.source
       const model = src && typeof src.provider === 'string' ? src.provider + '/' + (typeof src.model === 'string' ? src.model : '') : ''
-      pending = { kind: '助手', text, time: fmtTime(ev.time), model } // later steps overwrite
+      pending = { kind: 'assistant', text, time: fmtTime(ev.time), model } // later steps overwrite
     }
   }
   flush()
@@ -322,8 +370,10 @@ export function extractRows(events) {
  *
  * @param rows - extractRows() output, chronological.
  * @param options.maxRows - max content rows (omission markers extra). Default 24.
+ * @param options.t - translation function (omission marker text).
  */
 export function selectTranscriptRows(rows, options) {
+  const t = (options && options.t) || makeT('en')
   const maxRows = options && Number.isFinite(options.maxRows) && options.maxRows > 0
     ? Math.floor(options.maxRows)
     : 24
@@ -333,7 +383,7 @@ export function selectTranscriptRows(rows, options) {
   const userIdx = []
   const otherIdx = []
   for (let i = 0; i < rows.length; i++) {
-    if (rows[i] && rows[i].kind === '用户') userIdx.push(i)
+    if (rows[i] && rows[i].kind === 'user') userIdx.push(i)
     else otherIdx.push(i)
   }
 
@@ -358,10 +408,10 @@ export function selectTranscriptRows(rows, options) {
   }
 
   const ordered = [...chosen].sort((a, b) => a - b)
-  return stitchWithOmissions(rows, ordered)
+  return stitchWithOmissions(rows, ordered, t)
 }
 
-function stitchWithOmissions(rows, indices) {
+function stitchWithOmissions(rows, indices, t) {
   const out = []
   let prev = -1
   for (const i of indices) {
@@ -369,8 +419,8 @@ function stitchWithOmissions(rows, indices) {
     // messages — not worth a marker. Larger holes are the omitted middle.
     if (prev >= 0 && i - prev > 2) {
       out.push({
-        kind: '省略',
-        text: '（中间 ' + (i - prev - 1) + ' 条已省略。中段进展以 References 中的工件为准，不要臆造。）',
+        kind: 'omitted',
+        text: t('omittedNote', i - prev - 1),
       })
     }
     out.push(rows[i])
@@ -383,12 +433,22 @@ function stitchWithOmissions(rows, indices) {
  * LLM summarization (dependency-free: hand-rolled message + chunks).  *
  * ------------------------------------------------------------------ */
 
-export function buildLlmUserText({ title, cwd, transcript, refs, skills, focus }) {
+export function buildLlmUserText({ title, cwd, transcript, refs, skills, focus, git }) {
   const lines = []
   lines.push('Session title: ' + title)
   lines.push('Workspace: ' + cwd)
   if (focus) {
     lines.push('Next session focus (treat as what the continuation should concentrate on): ' + focus)
+  }
+  if (git) {
+    lines.push('')
+    lines.push('Repository state at handoff time (verify live state before acting on it):')
+    lines.push('- branch: ' + (git.branch || '(unknown)'))
+    lines.push('- ' + git.dirty + ' uncommitted file(s)')
+    if (git.log && git.log.length) {
+      lines.push('- last commits:')
+      for (const c of git.log) lines.push('  - ' + c)
+    }
   }
   lines.push('')
   lines.push('Artifacts already on disk (reference by relative path or URL; do not quote or restate them):')
@@ -410,38 +470,47 @@ export function buildLlmUserText({ title, cwd, transcript, refs, skills, focus }
   return lines.join('\n')
 }
 
-async function summarizeWithLlm(ctx, sessionId, { title, cwd, transcript, refs, skills, focus }) {
-  const llm = ctx.get('llm')
-  const modelService = ctx.get('agentDefaultModel')
-  if (!llm || !modelService) throw new Error('llm 服务不可用')
-  const selection = modelService.currentSelection()
-  if (!selection || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
-    throw new Error('无可用默认模型')
-  }
-
-  const system = [
+function systemPrompt(t, lang, wordCap) {
+  const langName = lang === 'zh' ? 'Chinese (中文)' : 'English'
+  return [
     'You are writing a handoff document so a fresh AI agent with no prior context can continue the current work.',
     'Write a markdown document containing exactly these sections:',
     '## Status',
     '## Goal',
     '## Progress',
+    '## Decisions & Rejected Approaches',
+    '## Failed Attempts & Open Questions',
     '## Next Steps',
     '## Suggested Skills',
     'Rules:',
-    '- Status: one short line (in progress / blocked / done, with a reason).',
+    '- Status: one short line (in progress / blocked / done, with a reason). State verification status explicitly: what is tested/verified vs. assumed.',
     '- Goal: the original objective and any explicit later restatements or constraints. Take this from the start of the conversation; do not replace it with a merely recent sub-task unless the user clearly changed the goal.',
-    '- Progress: a COMPACT summary of what was done, decided, and the current state. Never paste raw conversation text — summarize it.',
+    '- Progress: a COMPACT summary of what was done, decided, and the current state. Never paste raw conversation text — summarize it. Keep exact file paths, commands, flags, and error strings that the next agent needs; they are the specifics summaries usually lose.',
+    '- Decisions & Rejected Approaches: list every decision made, what was rejected instead, and WHY. The reason is more important than the decision: the next agent must not re-try rejected approaches.',
+    '- Failed Attempts & Open Questions: what was tried and failed (with what was learned), and unresolved questions or commitments the session promised but never finished ("let me check X" where nothing after ever checked X).',
     '- Next Steps: concrete ordered actions for the continuation agent.',
     '- Suggested Skills: 2-5 skills the next agent should load with the skill tool, or "none" if not needed. Include already-used skills when they are still relevant.',
     '- Do not duplicate content already captured in files or other artifacts (specs, plans, ADRs, issues, commits, diffs). Reference them by relative path or URL instead of quoting.',
     '- The transcript may omit middle assistant turns. Treat omitted turns as recorded in the listed artifacts. Do not invent work that is not in the transcript or artifact list.',
     '- If a Next session focus is provided, treat it as what the next session should concentrate on: keep the overall Goal accurate, and bias Next Steps toward that focus.',
     '- Redact any sensitive information: API keys, passwords, tokens, personally identifiable information.',
-    '- Use the language of the conversation.',
-    '- Keep the whole document under 500 words.',
+    '- Write the document in ' + langName + '.',
+    '- Keep the whole document under ' + wordCap + ' words.',
   ].join('\n')
+}
 
-  const userText = buildLlmUserText({ title, cwd, transcript, refs, skills, focus })
+async function summarizeWithLlm(ctx, sessionId, data, t) {
+  const { title, cwd, transcript, refs, skills, focus, git, lang, wordCap, timeoutMs } = data
+  const llm = ctx.get('llm')
+  const modelService = ctx.get('agentDefaultModel')
+  if (!llm || !modelService) throw new Error(t('errNoLlm'))
+  const selection = modelService.currentSelection()
+  if (!selection || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
+    throw new Error(t('errNoModel'))
+  }
+
+  const system = systemPrompt(t, lang, wordCap)
+  const userText = buildLlmUserText({ title, cwd, transcript, refs, skills, focus, git })
   const options = {
     provider: selection.provider,
     model: selection.model,
@@ -457,59 +526,96 @@ async function summarizeWithLlm(ctx, sessionId, { title, cwd, transcript, refs, 
     purpose: 'handoff',
   }
 
-  let text = ''
-  let finishKind = null
-  let finishFailure = null
-  for await (const chunk of llm.stream(options)) {
-    if (chunk.type === 'text-delta') text += chunk.text
-    else if (chunk.type === 'finish' && chunk.reason) {
-      finishKind = chunk.reason.kind
-      finishFailure = chunk.reason.failure || null
+  // One retry, each attempt bounded by a timeout. A hung model must not
+  // freeze the button in `busy` forever.
+  let lastErr = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await streamToText(llm, options, timeoutMs)
+    } catch (err) {
+      lastErr = err
+      console.error('[dsh-handoff-button] LLM attempt ' + (attempt + 1) + ' failed:', err)
     }
   }
-  if (finishKind === 'error' || finishKind === 'aborted') {
-    const detail = finishFailure && (finishFailure.message || finishFailure.code)
-    throw new Error('LLM 调用失败: ' + finishKind + (detail ? ' — ' + detail : ''))
+  throw lastErr || new Error(t('errLlmEmpty'))
+}
+
+async function streamToText(llm, options, timeoutMs) {
+  const consume = (async () => {
+    let text = ''
+    let finishKind = null
+    let finishFailure = null
+    for await (const chunk of llm.stream(options)) {
+      if (chunk.type === 'text-delta') text += chunk.text
+      else if (chunk.type === 'finish' && chunk.reason) {
+        finishKind = chunk.reason.kind
+        finishFailure = chunk.reason.failure || null
+      }
+    }
+    if (finishKind === 'error' || finishKind === 'aborted') {
+      const detail = finishFailure && (finishFailure.message || finishFailure.code)
+      throw new Error('LLM call failed: ' + finishKind + (detail ? ' — ' + detail : ''))
+    }
+    const trimmed = text.trim()
+    if (!trimmed) throw new Error('LLM produced no text')
+    // Strip accidental code fences around the body.
+    return trimmed.replace(/^```(?:markdown)?\s*/i, '').replace(/\s*```$/, '')
+  })()
+  if (!timeoutMs || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return consume
+  let timer
+  try {
+    return await Promise.race([
+      consume,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('LLM call timed out after ' + timeoutMs + 'ms')), timeoutMs)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
-  const trimmed = text.trim()
-  if (!trimmed) throw new Error('LLM 未产生文本')
-  // Strip accidental code fences around the body.
-  return trimmed.replace(/^```(?:markdown)?\s*/i, '').replace(/\s*```$/, '')
 }
 
 /* ------------------------------------------------------------------ *
  * Heuristic fallback digest (no model available).                     *
  * ------------------------------------------------------------------ */
 
-function heuristicSummary(title, rows, skills, focus) {
-  const firstUser = rows.find((row) => row && row.kind === '用户')
-  const selected = selectTranscriptRows(rows, { maxRows: 12 })
+function heuristicSummary(title, rows, skills, focus, t) {
+  const firstUser = rows.find((row) => row && row.kind === 'user')
+  const selected = selectTranscriptRows(rows, { maxRows: 12, t })
   const lines = []
   lines.push('## Status')
   lines.push('')
-  lines.push('- 进行中（模型总结不可用，以下为启发式摘要）')
+  lines.push(t('fallbackStatus'))
   lines.push('')
   lines.push('## Goal')
   lines.push('')
   lines.push('- ' + title)
-  if (firstUser) lines.push('- ' + clamp(firstUser.text, 400))
-  if (focus) lines.push('- 下一会话关注点：' + focus)
+  if (firstUser) lines.push('- ' + clamp(firstUser.text, 400, t))
+  if (focus) lines.push(t('fallbackFocusGoal') + focus)
   lines.push('')
   lines.push('## Progress')
   lines.push('')
   for (const row of selected) {
-    lines.push('### ' + row.kind + (row.model ? '（' + row.model + '）' : '') + (row.time ? ' · ' + row.time : ''))
+    lines.push('### ' + roleLabel(row.kind, t) + (row.model ? ' (' + row.model + ')' : '') + (row.time ? ' · ' + row.time : ''))
     lines.push('')
-    lines.push(clamp(row.text, 240))
+    lines.push(clamp(row.text, 240, t))
     lines.push('')
   }
+  lines.push('## Decisions & Rejected Approaches')
+  lines.push('')
+  lines.push('- ' + t('none'))
+  lines.push('')
+  lines.push('## Failed Attempts & Open Questions')
+  lines.push('')
+  lines.push('- ' + t('none'))
+  lines.push('')
   lines.push('## Next Steps')
   lines.push('')
   if (focus) {
-    lines.push('- 接手方请优先推进：' + focus)
-    lines.push('- 需要完整上下文时请查阅原会话与 References 中的工件。')
+    lines.push(t('fallbackContinueFocus') + focus)
+    lines.push('- ' + t('fallbackContinue').slice(2))
   } else {
-    lines.push('- 接手方请基于 Goal 与上方进展继续推进；需要完整上下文时请查阅原会话与 References 中的工件。')
+    lines.push('- ' + t('fallbackContinue'))
   }
   lines.push('')
   lines.push('## Suggested Skills')
@@ -517,17 +623,26 @@ function heuristicSummary(title, rows, skills, focus) {
   if (skills && skills.length > 0) {
     for (const s of skills) lines.push('- ' + s)
   } else {
-    lines.push('- 未指定')
+    lines.push('- ' + t('none'))
   }
   return lines.join('\n')
 }
 
-function buildTranscript(rows) {
+function roleLabel(kind, t) {
+  if (kind === 'user') return t('role.user')
+  if (kind === 'assistant') return t('role.assistant')
+  return t('role.omitted')
+}
+
+export function buildTranscript(rows, t = makeT('en')) {
+  // The FIRST user message is the original goal: never truncate it.
+  const firstUserIdx = rows.findIndex((r) => r && r.kind === 'user')
   const parts = []
-  for (const row of rows) {
-    parts.push('### ' + row.kind + (row.model ? '（' + row.model + '）' : '') + (row.time ? ' · ' + row.time : ''))
-    const max = row.kind === '用户' ? 2000 : row.kind === '省略' ? 200 : 800
-    parts.push(clamp(row.text, max))
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    parts.push('### ' + roleLabel(row.kind, t) + (row.model ? ' (' + row.model + ')' : '') + (row.time ? ' · ' + row.time : ''))
+    const max = row.kind === 'user' ? 2000 : row.kind === 'omitted' ? 200 : 800
+    parts.push(i === firstUserIdx ? row.text : clamp(row.text, max, t))
   }
   return parts.join('\n\n')
 }
@@ -635,30 +750,73 @@ function relativizeRefs(cwd, refs) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Live repository state (best-effort, at write time).                 *
+ * ------------------------------------------------------------------ */
+
+const execFileAsync = promisify(execFile)
+
+/**
+ * Snapshot branch / dirty count / last commits for the workspace, so the
+ * handoff carries the repo state at write time instead of going stale
+ * immediately. Returns null outside a git repo or on any failure — the
+ * handoff never fails because of this.
+ */
+export async function gitSnapshot(cwd, timeoutMs = 2500) {
+  try {
+    const run = (args) => execFileAsync('git', args, {
+      cwd, timeout: timeoutMs, maxBuffer: 64 * 1024, windowsHide: true,
+    }).then((r) => String(r.stdout || '').trim())
+    const inside = await run(['rev-parse', '--is-inside-work-tree']).catch(() => '')
+    if (inside !== 'true') return null
+    const [branch, status, log] = await Promise.all([
+      run(['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ''),
+      run(['status', '--porcelain']).catch(() => ''),
+      run(['log', '--oneline', '-5']).catch(() => ''),
+    ])
+    const dirty = status ? status.split('\n').filter(Boolean).length : 0
+    return { branch, dirty, log: log ? log.split('\n') : [] }
+  } catch {
+    return null
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * Document composition.                                               *
  * ------------------------------------------------------------------ */
 
-function composeDocument({ title, sessionId, cwd, rel, body, refs, mode, llmNote, focus }) {
+function composeDocument({ title, sessionId, cwd, rel, body, refs, mode, llmNote, focus, git, t }) {
   const lines = []
-  lines.push('# Handoff：' + title)
+  lines.push('# ' + t('docTitle') + ': ' + title)
   lines.push('')
-  lines.push('> 由 DSH Handoff 插件自动生成' + (mode === 'llm' ? '（模型总结）' : '（降级摘要）'))
-  lines.push('> 生成时间：' + new Date().toISOString())
-  lines.push('> 会话：' + sessionId)
-  if (focus) lines.push('> 下一会话关注点：' + focus)
+  lines.push(t('generatedBy', mode))
+  lines.push('> ' + t('generatedAt') + ': ' + new Date().toISOString())
+  lines.push('> ' + t('session') + ': ' + sessionId)
+  if (focus) lines.push('> ' + t('focusLabel') + ': ' + focus)
+  lines.push(t('staleness'))
   lines.push('')
   lines.push(body)
   lines.push('')
-  lines.push('## References（参考资料）')
+  if (git) {
+    lines.push('## ' + t('repoState'))
+    lines.push('')
+    lines.push('- ' + t('repoBranch') + ': ' + (git.branch || '(unknown)'))
+    lines.push('- ' + t('repoDirty', git.dirty))
+    if (git.log && git.log.length) {
+      lines.push('- ' + t('repoCommits') + ':')
+      for (const c of git.log) lines.push('  - `' + c + '`')
+    }
+    lines.push('')
+  }
+  lines.push('## ' + t('references'))
   lines.push('')
-  lines.push('- 工作区根目录：' + cwd + '（以下相对路径均相对于该目录）')
-  lines.push('- 本文件：' + rel)
+  lines.push('- ' + t('workspaceRoot') + ': ' + cwd + ' ' + t('relativeNote'))
+  lines.push('- ' + t('thisFile') + ': ' + rel)
   for (const r of refs) lines.push('- ' + r)
   lines.push('')
   lines.push('---')
   lines.push('')
-  lines.push('*敏感信息已按规则脱敏。*')
-  if (llmNote) lines.push('<!-- LLM 总结失败原因：' + llmNote.replace(/-->/g, '→') + ' -->')
+  lines.push(t('redactedNote'))
+  if (llmNote) lines.push(t('llmFailureNote', llmNote.replace(/-->/g, '→')))
   return lines.join('\n')
 }
 
@@ -686,26 +844,41 @@ function extractText(message) {
   return parts.join('\n').trim()
 }
 
-function redact(text) {
-  return text
-    .replace(/sk-[A-Za-z0-9]{12,}/g, 'sk-***')
-    .replace(/ghp_[A-Za-z0-9]{20,}/g, 'ghp_***')
-    .replace(/AKIA[0-9A-Z]{16}/g, 'AKIA***')
+/**
+ * Redact common secret shapes before anything is written or sent. Order:
+ * most specific first so generic patterns cannot eat the markers.
+ */
+export function redact(text) {
+  return String(text == null ? '' : text)
+    // PEM private keys (block, before anything else can break it up).
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED-PRIVATE-KEY]')
+    // JWTs (three base64url segments).
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED-JWT]')
+    // Known token prefixes.
+    .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, 'sk-***')
+    .replace(/\b(sk|proj)-proj-[A-Za-z0-9_-]{8,}\b/g, '$1-***')
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, 'github_pat_***')
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, 'gh***_***')
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, 'xox***')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***')
+    // DB / broker connection strings with embedded credentials.
+    .replace(/\b(?:postgresql|postgres|mysql|mongodb(?:\+srv)?|redis|amqps?|mssql):\/\/[^\s'"]+/gi, '[REDACTED-CONNSTRING]')
+    // Key/value forms.
     .replace(/(api[_-]?key|apikey)\s*[:=]\s*(['"]?)[^\s'"]{8,}\2/gi, '$1: ***')
     .replace(/(password|passwd|secret|bearer\s+token)\s*[:=]\s*(['"]?)[^\s'"]{8,}\2/gi, '$1: ***')
     .replace(/(Bearer\s+)[A-Za-z0-9._-]{12,}/g, 'Bearer ***')
 }
 
 /** Skill argument: what the next session should concentrate on. */
-function readFocus(args) {
+function readFocus(args, t) {
   if (!args || typeof args.focus !== 'string') return ''
   const trimmed = redact(args.focus.trim())
   if (!trimmed) return ''
   return trimmed.length > 500 ? trimmed.slice(0, 500) + '…' : trimmed
 }
 
-function clamp(text, max) {
-  return text.length > max ? text.slice(0, max) + '\n…（截断）' : text
+function clamp(text, max, t = makeT('en')) {
+  return text.length > max ? text.slice(0, max) + t('truncated') : text
 }
 
 function fmtTime(ms) {

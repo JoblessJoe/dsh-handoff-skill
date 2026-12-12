@@ -87,12 +87,12 @@ window.__ModuleLoader__.load({
     async function openInApp(ctx, path) {
       const session = sessionRemote(ctx);
       if (!session || typeof session.openWorkspacePath !== 'function') {
-        throw new Error('无法在软件内打开文件（remote.session 不可用）');
+        throw new Error('cannot open file in app (remote.session unavailable)');
       }
       const result = await session.openWorkspacePath({ path: path });
       if (result && result.ok === false) {
         const err = result.error;
-        throw new Error((err && err.message) || '打开失败');
+        throw new Error((err && err.message) || 'open failed');
       }
     }
 
@@ -116,24 +116,29 @@ window.__ModuleLoader__.load({
             await openInApp(ctx, target);
           } catch (err) {
             setState('error');
-            setRel(String((err && err.message) || '打开失败'));
+            setRel(String((err && err.message) || 'open failed'));
           }
           return;
         }
         let focus = '';
         if (ev && ev.altKey) {
-          const typed = window.prompt('下一会话的关注点？（可留空，将总结整段会话）', '');
+          const typed = window.prompt('Focus for the next session? (leave empty to summarize the whole session)', '');
           if (typed === null) return;
           focus = String(typed).trim();
         }
         setState('busy');
         setRel('');
         setAbsPath('');
+        // Bound the request so a hung model cannot freeze the button in
+        // `busy` forever (the host also has its own timeout + retry).
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 120000);
         try {
           const res = await fetch('/handoff/write', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ sessionId, messageId, focus }),
+            signal: ac.signal,
           });
           const data = await res.json();
           if (data && data.ok === true) {
@@ -144,21 +149,23 @@ window.__ModuleLoader__.load({
             ctx.timeout(() => setState('idle'), 2000);
           } else {
             setState('error');
-            setRel(String((data && data.error) || '生成失败'));
+            setRel(String((data && data.error) || 'generation failed'));
           }
         } catch (err) {
           setState('error');
-          setRel(String((err && err.message) || '生成失败'));
+          setRel(String((err && err.message) || 'generation failed'));
+        } finally {
+          clearTimeout(timer);
         }
       };
       let icon;
       if (state === 'done') icon = React.createElement(IconCheckOutline16 || NullIcon);
       else if (state === 'error') icon = React.createElement(IconWarningOutline16 || NullIcon);
       else icon = React.createElement(IconHistory);
-      let tip = '生成整段会话的 handoff 文档到工作区 /handoff（Alt+点击可指定下一会话关注点）';
-      if (state === 'done') tip = '已生成：' + rel + '（点击重新打开）';
+      let tip = 'Generate a handoff document for the whole session into the workspace /handoff directory (Alt+click: set next-session focus)';
+      if (state === 'done') tip = 'Generated: ' + rel + ' (click to reopen)';
       else if (state === 'error') tip = rel;
-      const label = state === 'done' ? '打开生成的 handoff 文档' : '生成 handoff 文档';
+      const label = state === 'done' ? 'Open the generated handoff document' : 'Generate handoff document';
       return React.createElement(Tooltip, { label: tip, side: 'bottom' },
         React.createElement('button', {
           type: 'button',

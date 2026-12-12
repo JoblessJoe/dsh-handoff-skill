@@ -1,9 +1,14 @@
 # dsh-handoff-button (English fork)
 
-DeepSeek Harness plugin: a **`/handoff` chat command** that compresses the
-whole session into a handoff document and writes it into the session
-workspace's `handoff/` directory, so a fresh agent can pick up the work.
-The command result reports the document name and path.
+DeepSeek Harness **skill**: say "handoff" in chat (or `/handoff`) and the
+model in the conversation writes a session handoff document into the
+workspace's `handoff/` directory — no plugin, no extra turn, no blocked
+composer. The model's reply ends with a copy-paste resume line (full path,
+fenced code block).
+
+Install: copy `skill/SKILL.md` to `~/.dsh/skills/handoff/SKILL.md` (skills
+hot-reload). The old plugin form (command + LLM summarizer) is kept in this
+repo's history for reference; the skill supersedes it.
 
 This is a fork of [whiteS18/dsh-handoff-button](https://github.com/whiteS18/dsh-handoff-button)
 (MIT) with an English default, a language setting, and several content/safety

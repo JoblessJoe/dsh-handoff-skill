@@ -113,7 +113,8 @@ export function apply(ctx, config = {}) {
       try {
         const result = await writeHandoff(ctx, { sessionId, focus }, opts)
         if (!result.ok) return { kind: 'error', text: result.error }
-        return { kind: 'success', text: t('cmdSuccess', result.rel, result.path, result.mode) }
+        const resume = t('resumeLine', result.path, focus)
+        return { kind: 'success', text: t('cmdSuccess', result.rel, result.path, result.mode, resume) }
       } catch (err) {
         console.error('[dsh-handoff-button] /handoff failed:', err)
         return { kind: 'error', text: String((err && err.message) || err) }
@@ -219,7 +220,8 @@ export async function writeHandoff(ctx, args, config) {
   const safeTitle = sanitize(title)
   const filename = 'handoff-' + stamp + '-' + safeTitle + '.md'
   const rel = 'handoff/' + filename
-  const content = composeDocument({ title, sessionId, cwd, rel, body, refs: relRefs, mode, llmNote, focus, git, t })
+  const resume = t('resumeLine', join(cwd, rel), focus)
+  const content = composeDocument({ title, sessionId, cwd, rel, body, refs: relRefs, mode, llmNote, focus, git, resume, t })
 
   // 6. Write into the session workspace. Pin the sandbox root to THAT cwd —
   //    never the host fallback from resolve()-without-session.
@@ -727,10 +729,12 @@ export async function gitSnapshot(cwd, timeoutMs = 2500) {
  * Document composition.                                               *
  * ------------------------------------------------------------------ */
 
-function composeDocument({ title, sessionId, cwd, rel, body, refs, mode, llmNote, focus, git, t }) {
+function composeDocument({ title, sessionId, cwd, rel, body, refs, mode, llmNote, focus, git, resume, t }) {
   const lines = []
   lines.push('# ' + t('docTitle') + ': ' + title)
   lines.push('')
+  lines.push('> ' + t('resumeSectionHint') + ' ' + resume)
+  lines.push('>')
   lines.push(t('generatedBy', mode))
   lines.push('> ' + t('generatedAt') + ': ' + new Date().toISOString())
   lines.push('> ' + t('session') + ': ' + sessionId)

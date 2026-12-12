@@ -55,6 +55,9 @@ test('/handoff handler writes the document and reports name + path', async () =>
     assert.match(result.text, /handoff\/handoff-\d{14}-cmd test\.md/)
     assert.match(result.text, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     assert.match(result.text, /heuristic fallback/)
+    // Copy-paste resume line with the FULL file path.
+    assert.match(result.text, /Read .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\./)
+    assert.match(result.text, /Focus: focus on retries/)
   } finally {
     silent.restore()
     await rm(dir, { recursive: true, force: true })

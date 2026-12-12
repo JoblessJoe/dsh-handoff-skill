@@ -64,7 +64,10 @@ Restart the profile after installing.
 ## Usage
 
 - `/handoff` → generates `handoff/handoff-{timestamp}-{title}.md` for the
-  WHOLE session; the result names the file and shows its path.
+  WHOLE session; the result names the file and shows its path, plus a
+  copy-paste resume line with the FULL path:
+  `Read /abs/path/handoff/handoff-….md and continue from Next Steps.`
+  (The same line is at the top of the document.)
 - `/handoff <focus>` → optional next-session focus (max 500 chars, redacted);
   Next Steps bias toward it without replacing the original Goal.
 - (The upstream per-message button was removed in this fork.)

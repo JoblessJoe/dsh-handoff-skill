@@ -56,7 +56,10 @@ const STRINGS = {
     'uiAria': 'Generate handoff document',
     'uiAriaOpen': 'Open the generated handoff document',
     'uiFocusPrompt': 'Focus for the next session? (leave empty to summarize the whole session)',
-    'cmdSuccess': (rel, abs, mode) => 'Handoff written: `' + rel + '`\n' + abs + '\n(' + (mode === 'llm' ? 'model summary' : 'heuristic fallback') + ')',
+    'cmdSuccess': (rel, abs, mode, resume) => 'Handoff written: `' + rel + '`\n' + abs + '\n(' + (mode === 'llm' ? 'model summary' : 'heuristic fallback') + ')\n\nContinue in the next agent chat with:\n' + resume,
+    'resumeLine': (rel, focus) => 'Read ' + rel + ' and continue from Next Steps.' + (focus ? ' Focus: ' + focus : ''),
+    'resumeSection': 'Continuing this handoff',
+    'resumeSectionHint': 'Paste this line into the next agent chat:',
   },
   zh: {
     'role.user': '用户',
@@ -101,7 +104,10 @@ const STRINGS = {
     'uiAria': '生成 handoff 文档',
     'uiAriaOpen': '打开生成的 handoff 文档',
     'uiFocusPrompt': '下一会话的关注点？（可留空，将总结整段会话）',
-    'cmdSuccess': (rel, abs, mode) => '已生成 handoff：`' + rel + '`\n' + abs + '\n（' + (mode === 'llm' ? '模型总结' : '降级摘要') + '）',
+    'cmdSuccess': (rel, abs, mode, resume) => '已生成 handoff：`' + rel + '`\n' + abs + '\n（' + (mode === 'llm' ? '模型总结' : '降级摘要') + '）\n\n在下一个 agent 聊天中粘贴：\n' + resume,
+    'resumeLine': (rel, focus) => '请阅读 ' + rel + ' 并从 Next Steps 继续。' + (focus ? ' 关注点：' + focus : ''),
+    'resumeSection': '继续此交接',
+    'resumeSectionHint': '把这一行粘贴到下一个 agent 聊天：',
   },
 }
 

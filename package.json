@@ -24,20 +24,12 @@
   "files": [
     "index.js",
     "i18n.js",
-    "client.js",
     "cordis.patch.yml",
-    "README.md",
-    "assets/write.png"
+    "README.md"
   ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-conversation"
-      ]
     }
   },
   "engines": {

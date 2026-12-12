@@ -1,9 +1,9 @@
 # dsh-handoff-button (English fork)
 
-DeepSeek Harness plugin: adds a **Handoff button** to every assistant message.
-One click compresses the whole session into a handoff document and writes it
-into the session workspace's `handoff/` directory, so a fresh agent can pick
-up the work.
+DeepSeek Harness plugin: a **`/handoff` chat command** that compresses the
+whole session into a handoff document and writes it into the session
+workspace's `handoff/` directory, so a fresh agent can pick up the work.
+The command result reports the document name and path.
 
 This is a fork of [whiteS18/dsh-handoff-button](https://github.com/whiteS18/dsh-handoff-button)
 (MIT) with an English default, a language setting, and several content/safety
@@ -63,10 +63,11 @@ Restart the profile after installing.
 
 ## Usage
 
-- Click the Handoff button on any assistant message → generates
-  `handoff/handoff-{timestamp}-{title}.md` for the WHOLE session.
-- Alt+click → prompts for a next-session focus (max 500 chars, redacted).
-- While the green ✓ shows, click again to open the file in-app.
+- `/handoff` → generates `handoff/handoff-{timestamp}-{title}.md` for the
+  WHOLE session; the result names the file and shows its path.
+- `/handoff <focus>` → optional next-session focus (max 500 chars, redacted);
+  Next Steps bias toward it without replacing the original Goal.
+- (The upstream per-message button was removed in this fork.)
 
 ## Document structure
 

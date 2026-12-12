@@ -57,8 +57,7 @@
  * concentration, not as a replacement for the original goal.
  */
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import z from '@deepseek-ai/schemastery'
@@ -66,7 +65,7 @@ import { makeT, resolveLang } from './i18n.js'
 
 export const name = 'dsh-handoff-button'
 
-export const inject = ['webServer']
+export const inject = ['commands']
 
 /**
  * Settings, as the Plugins page sees them. Every key is optional; a missing
@@ -98,83 +97,27 @@ function snapshotConfig(config) {
   return out
 }
 
-/** Absolute path of this package directory (location of the icon asset). */
-const PACKAGE_DIR = dirname(fileURLToPath(import.meta.url))
-
 export function apply(ctx, config = {}) {
   const opts = snapshotConfig(config)
-  // Serves the button icon (assets/write.png) as a same-origin HTTP resource,
-  // so the client bundle can render it via CSS mask without any base64 blob.
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: '/handoff/icon',
-    handler: async (req, res) => {
-      try {
-        const bytes = await readFile(join(PACKAGE_DIR, 'assets', 'write.png'))
-        res.writeHead(200, {
-          'content-type': 'image/png',
-          'cache-control': 'public, max-age=86400',
-        })
-        res.end(bytes)
-      } catch (err) {
-        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-        res.end('icon not found')
-      }
-    },
-  }))
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: '/handoff/write',
-    handler: async (req, res) => {
-      let result
-      try {
-        const raw = await readBody(req)
-        const args = JSON.parse(raw || '{}')
-        result = await writeHandoff(ctx, args, opts)
-      } catch (err) {
-        console.error('[dsh-handoff-button] request failed:', err)
-        result = { ok: false, error: String((err && err.message) || err) }
-      }
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify(result))
-    },
-  }))
-  // Read-only route: serves a generated handoff file. Kept as a fallback
-  // inspector; the client opens files through session.openWorkspacePath.
-  // `path` must be a bare handoff/xxx.md relative path; `sessionId` selects
-  // the workspace (cwd).
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: '/handoff/read',
-    handler: async (req, res) => {
-      let status = 500
-      let body = ''
-      let contentType = 'application/json; charset=utf-8'
+  // The fork replaced the per-message button with a chat command:
+  // `/handoff [next-session focus]`. The text after the command name is the
+  // focus (what upstream required Alt+click for).
+  ctx.effect(() => ctx.commands.register({
+    name: 'handoff',
+    description: 'Write a whole-session handoff document into the workspace handoff/ directory',
+    input: { hint: '[next-session focus]' },
+    handler: async (invocation) => {
       const t = makeT(snapshotConfig(config).language)
+      const focus = String((invocation && invocation.rawInput) || '').trim()
+      const sessionId = invocation && invocation.agent && invocation.agent.sessionId
       try {
-        const url = new URL(req.url || '/', 'http://localhost')
-        const sessionId = url.searchParams.get('sessionId') || ''
-        const rel = url.searchParams.get('path') || ''
-        if (!/^handoff\/[^/]+\.md$/.test(rel)) {
-          status = 400
-          body = JSON.stringify({ ok: false, error: t('errBadPath') })
-        } else {
-          const cwd = await resolveWorkspaceCwd(ctx, sessionId)
-          if (!cwd) throw new Error(t('errNoCwd'))
-          const fs = ctx.get('fs')
-          if (!fs) throw new Error(t('errNoFs'))
-          const target = await fs.resolve(rel, { cwd })
-          const text = await fs.readText(target)
-          status = 200
-          contentType = 'text/markdown; charset=utf-8'
-          body = text
-        }
+        const result = await writeHandoff(ctx, { sessionId, focus }, opts)
+        if (!result.ok) return { kind: 'error', text: result.error }
+        return { kind: 'success', text: t('cmdSuccess', result.rel, result.path, result.mode) }
       } catch (err) {
-        status = 500
-        body = JSON.stringify({ ok: false, error: String((err && err.message) || err) })
+        console.error('[dsh-handoff-button] /handoff failed:', err)
+        return { kind: 'error', text: String((err && err.message) || err) }
       }
-      res.writeHead(status, { 'content-type': contentType })
-      res.end(body)
     },
   }))
 }
@@ -823,15 +766,6 @@ function composeDocument({ title, sessionId, cwd, rel, body, refs, mode, llmNote
 /* ------------------------------------------------------------------ *
  * Utilities.                                                          *
  * ------------------------------------------------------------------ */
-
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = []
-    req.on('data', (chunk) => chunks.push(chunk))
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
-  })
-}
 
 function extractText(message) {
   if (!message || !Array.isArray(message.content)) return ''

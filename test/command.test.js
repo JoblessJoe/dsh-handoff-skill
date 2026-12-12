@@ -40,24 +40,27 @@ test('apply registers the /handoff command with focus hint', () => {
   assert.equal(registered[0].input.hint, '[next-session focus]')
 })
 
-test('/handoff handler writes the document and reports name + path', async () => {
+test('/handoff handler writes the document, queues the model follow-up, and reports name + path', async () => {
   const dir = await mkdtemp(resolve(tmpdir(), 'dsh-handoff-cmd-'))
   const silent = (() => { const o = console.error; console.error = () => {}; return { restore() { console.error = o } } })()
   try {
     const { ctx, registered } = mockCtx(dir)
     apply(ctx, {})
     const def = registered[0]
+    const followups = []
     const result = await def.handler({
       rawInput: ' focus on retries ',
-      agent: { sessionId: 'sess-cmd' },
+      agent: { sessionId: 'sess-cmd', followup: (msg) => followups.push(msg) },
     })
     assert.equal(result.kind, 'success', result.text)
     assert.match(result.text, /handoff\/handoff-\d{14}-cmd test\.md/)
     assert.match(result.text, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     assert.match(result.text, /heuristic fallback/)
-    // Copy-paste resume line with the FULL file path.
-    assert.match(result.text, /Read .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\./)
-    assert.match(result.text, /Focus: focus on retries/)
+    // The model gets a follow-up instruction: print the resume line in a
+    // fenced code block (copyable box) with the FULL path.
+    assert.equal(followups.length, 1)
+    const text = followups[0].content.find((b) => b.type === 'text').text
+    assert.match(text, /```\nRead .*\/handoff\/handoff-\d{14}-cmd test\.md and continue from Next Steps\. Focus: focus on retries\n```/)
   } finally {
     silent.restore()
     await rm(dir, { recursive: true, force: true })

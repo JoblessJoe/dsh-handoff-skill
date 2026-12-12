@@ -71,3 +71,18 @@ test('/handoff handler reports errors as error results', async () => {
   assert.equal(result.kind, 'error')
   assert.match(result.text, /sessionId/)
 })
+
+test('/handoff handler resolves the session from agent.id (dsh Agent shape)', async () => {
+  const dir = await mkdtemp(resolve(tmpdir(), 'dsh-handoff-id-'))
+  const silent = (() => { const o = console.error; console.error = () => {}; return { restore() { console.error = o } } })()
+  try {
+    const { ctx, registered } = mockCtx(dir)
+    apply(ctx, {})
+    const result = await registered[0].handler({ rawInput: '', agent: { id: 'sess-by-id' } })
+    assert.equal(result.kind, 'success', result.text)
+    assert.match(result.text, /heuristic fallback/)
+  } finally {
+    silent.restore()
+    await rm(dir, { recursive: true, force: true })
+  }
+})

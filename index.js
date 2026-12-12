@@ -109,7 +109,10 @@ export function apply(ctx, config = {}) {
     handler: async (invocation) => {
       const t = makeT(snapshotConfig(config).language)
       const focus = String((invocation && invocation.rawInput) || '').trim()
-      const sessionId = invocation && invocation.agent && invocation.agent.sessionId
+      const agent = invocation && invocation.agent
+      // Agent exposes its session identity as `id` (dsh-agent Agent interface);
+      // `sessionId` is accepted as a fallback for other harness shapes.
+      const sessionId = (agent && (agent.sessionId || agent.id)) || null
       try {
         const result = await writeHandoff(ctx, { sessionId, focus }, opts)
         if (!result.ok) return { kind: 'error', text: result.error }

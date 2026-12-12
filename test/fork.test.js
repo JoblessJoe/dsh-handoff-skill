@@ -153,3 +153,49 @@ test('writeHandoff English default: staleness caveat + new sections in fallback 
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('system prompt asks for an internal fact inventory before prose', async () => {
+  // The inventory-first instruction is the single cheapest measured quality
+  // lever (compact-handoff: 70% vs 63% fact recall). Verify it reaches the LLM.
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-handoff-inv-'))
+  const silent = (() => { const o = console.error; console.error = () => {}; return { restore() { console.error = o } } })()
+  try {
+    let seenSystem = ''
+    const calls = []
+    const fs2 = {
+      async resolve(rel, opts) { return { displayPath: resolve(opts.cwd, rel), targetKey: resolve(opts.cwd, rel) } },
+      async writeText(target, content) { calls.push(content); return { operation: 'create' } },
+    }
+    const llm = {
+      async *stream(options) {
+        seenSystem = options.system
+        yield { type: 'text-delta', text: '## Status\n- done' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const events = [
+      { type: 'turn/start' },
+      { type: 'user/message', time: 1, data: { content: [{ type: 'text', text: 'goal' }] } },
+    ]
+    const sessionQuery = {
+      async readTitle() { return { title: 'inv' } },
+      async readSession() { return { session: { cwd: dir }, events } },
+    }
+    const ctx = { get(name) {
+      if (name === 'sessionQuery') return sessionQuery
+      if (name === 'fs') return fs2
+      if (name === 'llm') return llm
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+      return undefined
+    } }
+    const result = await writeHandoff(ctx, { sessionId: 's-inv' })
+    assert.equal(result.ok, true, result.error)
+    assert.equal(result.mode, 'llm')
+    assert.match(seenSystem, /inventory the conversation as tagged one-line facts/)
+    assert.match(seenSystem, /\[decision\] lines for choices made AND the reason/)
+    assert.match(seenSystem, /do NOT output it/)
+  } finally {
+    silent.restore()
+    await rm(dir, { recursive: true, force: true })
+  }
+})

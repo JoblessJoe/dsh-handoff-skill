@@ -419,6 +419,7 @@ function systemPrompt(t, lang, wordCap) {
   const langName = lang === 'zh' ? 'Chinese (中文)' : 'English'
   return [
     'You are writing a handoff document so a fresh AI agent with no prior context can continue the current work.',
+    'First, silently inventory the conversation as tagged one-line facts before writing any prose: [ask] lines for what the user wanted (with status), [constraint] lines for rules the user set, [decision] lines for choices made AND the reason + what was rejected instead, [failed] lines for attempts that failed, [file] lines for exact paths touched, [fact] lines for specifics the next agent needs (error strings, commands, flags). Prose makes you choose what is interesting, and the fact nobody finds interesting is the one the next session needed. The inventory is internal scaffolding: do NOT output it — use it so nothing essential is lost, then write the document.',
     'Write a markdown document containing exactly these sections:',
     '## Status',
     '## Goal',

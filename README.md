@@ -94,6 +94,12 @@ node --test test/*.test.js
 
 MIT (upstream © whiteS18; fork changes © 2026 JoblessJoe)
 
+## Versioning
+
+A local `.git/hooks/pre-commit` hook auto-bumps the patch version on every
+commit (same setup as cognitex), so `npm publish` never trails behind
+package.json. The hook lives in `.git/hooks` and is never committed.
+
 ## Publish plan (npm)
 
 1. Rename to an unscoped unique name (e.g. `dsh-handoff-skill`) — check

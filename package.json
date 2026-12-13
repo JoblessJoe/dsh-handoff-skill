@@ -1,6 +1,6 @@
 {
   "name": "dsh-handoff-skill",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "DSH skill: say handoff in chat — the model writes a session handoff doc to ~/.dsh/handoffs/ and prints a copy-paste resume line",
   "keywords": [
     "dsh",
